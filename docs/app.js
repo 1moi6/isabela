@@ -45,21 +45,68 @@ function blocoResponsavel(ident) {
   return bloco;
 }
 
-/** Tela de acesso: aparece quando o convite falta ou não vale mais. */
-async function mostrarBloqueio() {
-  if (document.getElementById("bloqueio")) return;
+/** Capa que cobre a página enquanto falta acesso. Devolve a caixa central. */
+function capaDeAcesso(titulo) {
+  document.getElementById("bloqueio")?.remove();
   const capa = el("div", "bloqueio");
   capa.id = "bloqueio";
   const caixa = el("div", "bloqueio__caixa");
-  caixa.append(el("h2", "bloqueio__titulo", "Acesso por convite"));
-  caixa.append(el("p", "bloqueio__texto",
-    guardado.convite
-      ? "Este convite não vale mais. Peça um link novo a quem administra o sistema."
-      : "Este endereço é de uso restrito. Abra o link de convite que você recebeu — "
-        + "ele identifica você e dá acesso ao seu banco de questões. "
-        + "Se ainda não tem um, peça a quem administra o sistema."));
+  caixa.append(el("h2", "bloqueio__titulo", titulo));
   capa.append(caixa);
   document.body.append(capa);
+  return caixa;
+}
+
+function campoDeSenha(placeholder, autocomplete) {
+  const campo = el("input", "campo__controle");
+  campo.type = "password";
+  campo.placeholder = placeholder;
+  campo.autocomplete = autocomplete;
+  campo.required = true;
+  return campo;
+}
+
+/** Tela de acesso: entrar com conta, ou abrir o link de convite. */
+async function mostrarBloqueio(mensagem) {
+  const caixa = capaDeAcesso("Entrar");
+  caixa.append(el("p", "bloqueio__texto",
+    mensagem
+      || (guardado.convite
+        ? "Este convite não vale mais. Entre com a sua conta ou peça um link novo a quem administra o sistema."
+        : "Este endereço é de uso restrito. Entre com o usuário e a senha da sua conta.")));
+
+  const form = el("form", "bloqueio__form");
+  const login = el("input", "campo__controle");
+  login.placeholder = "usuário";
+  login.autocomplete = "username";
+  login.autocapitalize = "none";
+  login.required = true;
+  const senha = campoDeSenha("senha", "current-password");
+  const botao = el("button", "botao botao--principal", "Entrar");
+  botao.type = "submit";
+  form.append(login, senha, botao);
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    botao.disabled = true;
+    try {
+      // Sem credencial velha junto: uma sessão vencida não pode atrapalhar a entrada.
+      guardado.sessao = "";
+      const dados = await (await api("/api/sessao", {
+        method: "POST",
+        body: JSON.stringify({ login: login.value.trim(), senha: senha.value }),
+      })).json();
+      guardado.sessao = dados.sessao;
+      if (dados.conta.trocar_senha) mostrarTrocaDeSenha(senha.value);
+      else window.location.reload();
+    } catch (erro) {
+      avisar(erro.message, "erro");
+      botao.disabled = false;
+    }
+  });
+  caixa.append(form);
+  caixa.append(el("p", "bloqueio__nota",
+    "Recebeu um link de convite? Abra o link diretamente: ele dá acesso sem senha."));
+  setTimeout(() => login.focus(), 0);
 
   // A identificação é pública justamente para aparecer aqui, antes do acesso.
   try {
@@ -70,10 +117,115 @@ async function mostrarBloqueio() {
   } catch (_) { /* sem identificação configurada, a tela segue útil */ }
 }
 
+/** Senha temporária: a conta só segue depois de trocá-la.
+ *
+ *  `atual` vem preenchida quando a pessoa acabou de digitá-la na entrada —
+ *  pedir de novo a senha que ela acabou de usar seria só atrito. */
+function mostrarTrocaDeSenha(atual = "") {
+  const caixa = capaDeAcesso("Crie a sua senha");
+  caixa.append(el("p", "bloqueio__texto",
+    "A senha que você recebeu é temporária. Escolha uma senha sua, com 8 caracteres ou mais."));
+  const form = el("form", "bloqueio__form");
+  const campoAtual = campoDeSenha("senha temporária", "current-password");
+  campoAtual.value = atual;
+  campoAtual.hidden = Boolean(atual);
+  const nova = campoDeSenha("senha nova", "new-password");
+  const repetida = campoDeSenha("repita a senha nova", "new-password");
+  const botao = el("button", "botao botao--principal", "Salvar e entrar");
+  botao.type = "submit";
+  form.append(campoAtual, nova, repetida, botao);
+  form.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    if (nova.value !== repetida.value) {
+      avisar("As duas senhas novas não conferem.", "erro");
+      return;
+    }
+    botao.disabled = true;
+    try {
+      const dados = await (await api("/api/conta/senha", {
+        method: "POST",
+        body: JSON.stringify({ atual: campoAtual.value, nova: nova.value }),
+      })).json();
+      guardado.sessao = dados.sessao;
+      window.location.reload();
+    } catch (erro) {
+      avisar(erro.message, "erro");
+      botao.disabled = false;
+    }
+  });
+  caixa.append(form);
+  const sair = el("button", "botao botao--discreto", "Entrar com outra conta");
+  sair.type = "button";
+  sair.addEventListener("click", encerrarSessao);
+  caixa.append(sair);
+  setTimeout(() => (atual ? nova : campoAtual).focus(), 0);
+}
+
+async function encerrarSessao() {
+  try { await api("/api/sessao", { method: "DELETE" }); } catch (_) { /* já vencida */ }
+  guardado.sessao = "";
+  window.location.reload();
+}
+
+/** Trata a recusa de acesso de qualquer chamada: entrada, troca de senha ou erro. */
+async function tratarRecusaDeAcesso(erro) {
+  if (erro.status === 428) { mostrarTrocaDeSenha(); return true; }
+  if (erro.status === 401) {
+    const venceu = Boolean(guardado.sessao);
+    guardado.sessao = "";
+    await mostrarBloqueio(venceu ? "A sua sessão terminou. Entre de novo." : undefined);
+    return true;
+  }
+  return false;
+}
+
+/** Chaves que a conta guardou no servidor: provedor e final, com botão de apagar. */
+function mostrarChavesGuardadas(chaves) {
+  const lista = document.getElementById("chaves-guardadas");
+  lista.replaceChildren();
+  lista.hidden = !chaves.length;
+  for (const c of chaves) {
+    const item = el("li", "chaves-guardadas__item");
+    item.append(el("span", null, `${rotuloDoProvedor(c.provedor)}: chave terminada em ${c.final}`));
+    const apagar = el("button", "botao botao--discreto", "Apagar do servidor");
+    apagar.type = "button";
+    apagar.addEventListener("click", async () => {
+      try {
+        await api(`/api/conta/chaves/${encodeURIComponent(c.provedor)}`, { method: "DELETE" });
+        avisar("Chave apagada do servidor.", "ok");
+        await carregarEstado();
+      } catch (erro) {
+        avisar(`Não foi possível apagar: ${erro.message}`, "erro");
+      }
+    });
+    item.append(apagar);
+    lista.append(item);
+  }
+}
+
+function rotuloDoProvedor(valor) {
+  const provedores = (estadoApp.opcoes && estadoApp.opcoes.provedores) || [];
+  return rotulo(provedores, valor);
+}
+
 /* ------------------------------------------------------------------ estado */
 async function carregarEstado() {
   const dados = await (await api("/api/estado")).json();
   estadoApp.compartilhado = dados.compartilhado;
+  estadoApp.origem = dados.origem;
+  const ehConta = dados.origem === "usuario";
+  // Onde fica o combinado, dito do jeito que a pessoa entrou.
+  const onde = ehConta ? "nesta conta" : "neste convite";
+
+  document.getElementById("sair").hidden = !ehConta;
+  document.getElementById("link-admin").hidden = !(ehConta && dados.conta.admin);
+  document.getElementById("config-conta").hidden = !ehConta;
+  document.getElementById("ajuda-chave-conta").hidden = !ehConta;
+  document.getElementById("ajuda-chave-navegador").hidden = ehConta;
+  // Com conta, a chave do navegador só existe se sobrou de quando a pessoa
+  // usava convite; o botão continua para ela poder limpá-la.
+  document.getElementById("esquecer-chave").hidden = ehConta && !guardado.chave;
+  mostrarChavesGuardadas(ehConta ? dados.conta.chaves : []);
 
   document.getElementById("estado-banco").textContent =
     `${dados.total_no_banco} no banco`;
@@ -90,21 +242,23 @@ async function carregarEstado() {
   const podeGerar = !semQuestoes && (dados.chave_presente || dados.provedor === "ollama");
   if (semQuestoes) {
     aviso.textContent =
-      `Este convite já gerou as ${dados.limite_de_geracoes} questões combinadas. ` +
+      `Já foram geradas as ${dados.limite_de_geracoes} questões combinadas ${onde}. ` +
       "Peça mais a quem administra o sistema.";
     aviso.hidden = false;
   } else if (!podeGerar) {
     aviso.textContent = dados.compartilhado
-      ? "Informe a sua chave de API em Configurações para gerar questões."
+      ? (ehConta
+        ? "Cadastre a sua chave de API em Configurações para gerar questões com este provedor."
+        : "Informe a sua chave de API em Configurações para gerar questões.")
       : `Sem chave de API. Informe em Configurações ou defina ${dados.variavel_chave} no ambiente.`;
     aviso.hidden = false;
   } else if (dados.questoes_restantes !== null && dados.questoes_restantes !== undefined) {
     const n = dados.questoes_restantes;
-    aviso.textContent = `Restam ${n} questão(ões) neste convite, de ${dados.limite_de_geracoes} combinadas.`;
+    aviso.textContent = `Restam ${n} questão(ões) ${onde}, de ${dados.limite_de_geracoes} combinadas.`;
     aviso.hidden = false;
   } else if (dados.servidor_banca && dados.geracoes_restantes !== null) {
     aviso.textContent =
-      `Você tem ${dados.geracoes_restantes} geração(ões) incluída(s) neste convite. ` +
+      `Você tem ${dados.geracoes_restantes} geração(ões) incluída(s) ${onde}. ` +
       "Depois disso, informe a sua própria chave de API em Configurações.";
     aviso.hidden = false;
   } else {
@@ -905,17 +1059,22 @@ async function iniciar() {
     /* Sem convite, a primeira chamada já volta 401 — e é o caso mais comum de
        quem abre o endereço direto, sem o link. Um aviso que some em seis
        segundos deixava a pessoa diante de uma página vazia sem explicação. */
-    if (erro.status === 401) await mostrarBloqueio();
-    else avisar(`Não foi possível falar com o servidor: ${erro.message}`, "erro");
+    if (!(await tratarRecusaDeAcesso(erro))) {
+      avisar(`Não foi possível falar com o servidor: ${erro.message}`, "erro");
+    }
     return;
   }
   await montarFormulario();
   try {
     await carregarEstado();
   } catch (erro) {
-    if (erro.status === 401) await mostrarBloqueio();
+    if (!(await tratarRecusaDeAcesso(erro))) {
+      avisar(`Não foi possível falar com o servidor: ${erro.message}`, "erro");
+    }
     return;
   }
+
+  document.getElementById("sair").addEventListener("click", encerrarSessao);
 
   document.getElementById("config-provedor").addEventListener("change", atualizarSugestoesDeModelo);
   document.getElementById("campo-habilidade").addEventListener("change", mostrarDescricaoHabilidade);
@@ -937,17 +1096,43 @@ async function iniciar() {
   const dialogo = document.getElementById("dialogo-config");
   document.getElementById("abrir-config").addEventListener("click", () => dialogo.showModal());
   document.getElementById("salvar-config").addEventListener("click", async () => {
-    // Chave, provedor e modelo são de quem usa: ficam no navegador, nunca no
-    // servidor. O modelo acompanha o provedor — guardar um sem o outro deixaria
-    // o convidado com um nome de modelo da família errada.
+    // Provedor e modelo são de quem usa e ficam no navegador. O modelo
+    // acompanha o provedor — guardar um sem o outro deixaria o convidado com
+    // um nome de modelo da família errada. A chave depende de como a pessoa
+    // entrou: com conta vai para o servidor, cifrada; com convite fica aqui.
     const campoChave = document.getElementById("config-chave");
-    if (campoChave.value) guardado.chave = campoChave.value;
+    const chaveNova = campoChave.value.trim();
     guardado.provedor = document.getElementById("config-provedor").value;
     guardado.modelo = document.getElementById("config-modelo").value.trim();
     campoChave.value = "";
     estadoApp.identificacao = null;  // relê do servidor após salvar
 
     try {
+      if (estadoApp.origem === "usuario") {
+        if (chaveNova) {
+          await api("/api/conta/chaves", {
+            method: "POST",
+            body: JSON.stringify({ provedor: guardado.provedor, chave: chaveNova }),
+          });
+          // A do navegador teria precedência sobre a guardada; sem limpá-la,
+          // a chave nova ficaria sem efeito e nada avisaria.
+          guardado.chave = "";
+        }
+        const atual = document.getElementById("conta-senha-atual");
+        const nova = document.getElementById("conta-senha-nova");
+        if (nova.value) {
+          const dados = await (await api("/api/conta/senha", {
+            method: "POST",
+            body: JSON.stringify({ atual: atual.value, nova: nova.value }),
+          })).json();
+          guardado.sessao = dados.sessao;
+          atual.value = "";
+          nova.value = "";
+        }
+      } else if (chaveNova) {
+        guardado.chave = chaveNova;
+      }
+
       if (!estadoApp.compartilhado) {
         await api("/api/config", {
           method: "POST",

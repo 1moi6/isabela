@@ -103,9 +103,11 @@ async function carregar() {
     }
     for (const c of alvo.convites) area.append(cartaoConvite(c));
   } catch (erro) {
-    if (erro.status === 401 || erro.status === 403) {
+    if (erro.status === 401 || erro.status === 403 || erro.status === 428) {
       guardado.admin = "";
-      mostrarSenha(erro.message);
+      mostrarSenha(erro.status === 428
+        ? "Troque a senha temporária no gerador antes de administrar."
+        : erro.message);
       return;
     }
     avisar(`Não foi possível carregar: ${erro.message}`, "erro");
@@ -117,13 +119,14 @@ function mostrarSenha(mensagem) {
   document.getElementById("area-senha").hidden = false;
   if (mensagem) avisar(mensagem, "erro");
   document.getElementById("campo-senha").value = "";
-  document.getElementById("campo-senha").focus();
+  document.getElementById("campo-login").focus();
 }
 
 function mostrarAdmin() {
   document.getElementById("area-senha").hidden = true;
   document.getElementById("area-admin").hidden = false;
   carregar();
+  carregarContas();
 }
 
 async function iniciar() {
@@ -131,8 +134,26 @@ async function iniciar() {
 
   document.getElementById("form-senha").addEventListener("submit", async (e) => {
     e.preventDefault();
-    guardado.admin = document.getElementById("campo-senha").value;
+    const login = document.getElementById("campo-login").value.trim();
+    const senha = document.getElementById("campo-senha").value;
     try {
+      if (login) {
+        // Conta: a mesma sessão do gerador, então entrar aqui também entra lá.
+        guardado.admin = "";
+        guardado.sessao = "";
+        const dados = await (await api("/api/sessao", {
+          method: "POST",
+          body: JSON.stringify({ login, senha }),
+        })).json();
+        guardado.sessao = dados.sessao;
+        if (dados.conta.trocar_senha) {
+          avisar("Esta senha é temporária. Troque-a no gerador e volte aqui.", "erro");
+          window.location.href = "../";
+          return;
+        }
+      } else {
+        guardado.admin = senha;
+      }
       await api("/api/convites");
       mostrarAdmin();
     } catch (erro) {
@@ -160,7 +181,17 @@ async function iniciar() {
     }
   });
 
-  if (guardado.admin) mostrarAdmin(); else mostrarSenha();
+  // Quem já entrou no gerador com conta de administração não digita nada de novo.
+  if (guardado.admin || guardado.sessao) {
+    try {
+      await api("/api/convites");
+      mostrarAdmin();
+      return;
+    } catch (_) {
+      guardado.admin = "";
+    }
+  }
+  mostrarSenha();
 }
 
 iniciar();

@@ -20,3 +20,7 @@ mathml2omml>=0.0.2
 anthropic>=0.40
 openai>=1.40
 httpx>=0.27
+
+# Contas com chave de API guardada no servidor (cifrada). Só importa quando o
+# sistema é compartilhado com contas; no uso individual fica sem efeito.
+cryptography>=42

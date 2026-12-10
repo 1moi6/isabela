@@ -25,10 +25,13 @@ ollama = ["httpx>=0.27"]
 # de verdade no Word. É pip puro (sem Pandoc, sem Node) e opcional: sem ela a
 # lista continua saindo, com a fórmula em texto.
 docx = ["python-docx>=1.1", "latex2mathml>=3.77", "mathml2omml>=0.0.2"]
+# Contas com chave de API guardada no servidor: a chave vai cifrada (Fernet).
+# Sem a biblioteca o servidor sobe e as contas funcionam, só não guardam chave.
+contas = ["cryptography>=42"]
 app = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "python-docx>=1.1",
-       "latex2mathml>=3.77", "mathml2omml>=0.0.2"]
+       "latex2mathml>=3.77", "mathml2omml>=0.0.2", "cryptography>=42"]
 dev = ["pytest>=8.0", "fastapi>=0.110", "python-docx>=1.1",
-       "latex2mathml>=3.77", "mathml2omml>=0.0.2"]
+       "latex2mathml>=3.77", "mathml2omml>=0.0.2", "cryptography>=42"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

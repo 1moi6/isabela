@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Convites · Gerador de questões</title>
+  <title>Administração · Gerador de questões</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2317337a'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='white' text-anchor='middle'>ƒ</text></svg>">
-  <link rel="stylesheet" href="../app.css?v=20260808b">
+  <link rel="stylesheet" href="../app.css?v=20261210a">
 </head>
 <body>
 
 <header class="cabecalho">
   <div class="marca">
-    <h1 class="marca__nome">Convites</h1>
+    <h1 class="marca__nome">Administração</h1>
     <p class="marca__escopo">Gerador de questões · administração</p>
   </div>
   <div class="estado">
@@ -23,23 +23,65 @@
   <!-- Porta de entrada: pede a senha antes de mostrar qualquer coisa -->
   <section class="painel" id="area-senha">
     <div class="bloqueio__caixa" style="margin: 60px auto 0">
-      <h2 class="bloqueio__titulo">Senha de administração</h2>
+      <h2 class="bloqueio__titulo">Administração</h2>
       <p class="bloqueio__texto">
-        Esta página cria acessos ao sistema. A senha fica apenas nesta aba do
-        navegador e é esquecida ao fechá-la.
+        Esta página cria acessos ao sistema. Entre com uma conta de administração.
+        Quem ainda usa a senha avulsa de administração deixa o usuário em branco.
       </p>
-      <form id="form-senha" style="margin-top: 18px">
+      <form id="form-senha" class="bloqueio__form">
+        <input class="campo__controle" id="campo-login" placeholder="usuário"
+               autocomplete="username" autocapitalize="none">
         <input class="campo__controle" id="campo-senha" type="password"
-               placeholder="senha" autocomplete="current-password" autofocus>
-        <button class="botao botao--principal" type="submit" style="margin-top: 10px; width: 100%">
-          Entrar
-        </button>
+               placeholder="senha" autocomplete="current-password" required>
+        <button class="botao botao--principal" type="submit">Entrar</button>
       </form>
     </div>
   </section>
 
   <!-- Administração propriamente dita -->
   <section class="painel" id="area-admin" hidden>
+    <!-- --------------------------------------------------------- Contas -->
+    <div class="admin__secao">
+      <h2 class="admin__titulo">Contas</h2>
+      <form class="filtros" id="form-conta">
+        <label class="campo campo--linha" style="flex: 0 1 180px">
+          <span class="campo__rotulo">Usuário</span>
+          <input class="campo__controle" id="conta-login" placeholder="maria" required
+                 autocapitalize="none" autocomplete="off">
+        </label>
+        <label class="campo campo--linha" style="flex: 1 1 240px">
+          <span class="campo__rotulo">Nome</span>
+          <input class="campo__controle" id="conta-nome" placeholder="Maria Silva" required>
+        </label>
+        <label class="campo campo--linha" style="flex: 0 1 200px">
+          <span class="campo__rotulo">Banco <span class="campo__fonte">opcional</span></span>
+          <input class="campo__controle" id="conta-banco" placeholder="derivado do nome">
+        </label>
+        <label class="alternar" style="align-self: center">
+          <input type="checkbox" id="conta-admin">
+          <span>Administra</span>
+        </label>
+        <label class="alternar" style="align-self: center">
+          <input type="checkbox" id="conta-banca">
+          <span>Gerações por conta do servidor</span>
+        </label>
+        <button class="botao botao--principal" type="submit">Criar conta</button>
+      </form>
+
+      <p class="campo__ajuda" style="margin: -8px 0 18px">
+        A conta nasce com uma <strong>senha temporária</strong>, mostrada uma única vez, que a
+        pessoa troca no primeiro acesso. Preencha <strong>Banco</strong> com o identificador de
+        um convite (o que aparece como <em>banco</em> nos cartões abaixo) para a conta herdar
+        as questões dele.
+      </p>
+
+      <div id="senha-entregue"></div>
+      <div class="lista-banco" id="lista-contas"></div>
+    </div>
+
+    <!-- ------------------------------------------------------- Convites -->
+    <div class="admin__secao">
+    <h2 class="admin__titulo">Convites</h2>
     <form class="filtros" id="form-novo">
       <label class="campo campo--linha" style="flex: 1 1 320px">
         <span class="campo__rotulo">Nome da pessoa</span>
@@ -65,12 +107,14 @@
     </p>
 
     <div class="lista-banco" id="lista-convites"></div>
+    </div>
   </section>
 </main>
 
 <div class="avisos" id="avisos" aria-live="polite"></div>
 
-<script src="../comum.js?v=20260808b"></script>
-<script src="convites.js?v=20260808b"></script>
+<script src="../comum.js?v=20261210a"></script>
+<script src="usuarios.js?v=20261210a"></script>
+<script src="convites.js?v=20261210a"></script>
 </body>
 </html>

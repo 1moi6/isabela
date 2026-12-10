@@ -636,6 +636,49 @@ main { padding: 28px; }
 .bloqueio__titulo { margin-bottom: 10px; font-size: 17px; }
 .bloqueio__texto { color: var(--lapis); font-size: 14px; line-height: 1.6; }
 
+.bloqueio__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 18px 0 6px;
+  text-align: left;
+}
+
+.bloqueio__nota { margin-top: 14px; color: var(--lapis); font-size: 12.5px; line-height: 1.5; }
+
+/* ------------------------------------------------- chaves guardadas na conta */
+.chaves-guardadas {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.chaves-guardadas__item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* ------------------------------------------------------------ administração */
+.admin__secao { margin-bottom: 34px; }
+.admin__titulo { margin-bottom: 12px; font-size: 15px; }
+
+.senha-entregue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 15px;
+  border-left: 3px solid var(--conferido);
+  border-radius: var(--raio);
+  background: var(--sulfite);
+  box-shadow: var(--sombra);
+  font-size: 13.5px;
+}
+
+.senha-entregue code { font-size: 15px; letter-spacing: 0.04em; }
+.questao__acoes { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+
 /* ------------------------------------------------- quem mantém o servidor */
 .marca__responsavel {
   font-size: 11px;

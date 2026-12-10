@@ -9,3 +9,6 @@ logs/
 config_local.json
 # Codigos de acesso: quem tem o codigo entra como a pessoa. Nunca versionar.
 convites.json
+# Contas: hashes de senha, sessoes e chaves de API cifradas. Nunca versionar.
+usuarios.db
+usuarios.db-journal
