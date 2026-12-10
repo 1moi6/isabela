@@ -34,6 +34,7 @@ sys.path.insert(0, str(RAIZ))
 
 from questoes import endereco_publicado  # noqa: E402
 from questoes.convites import Convites  # noqa: E402
+from questoes.usuarios import Usuarios  # noqa: E402
 
 PORTA_LOCAL = 8000
 PADRAO_URL = re.compile(r"https://([a-z0-9-]+)\.trycloudflare\.com")
@@ -157,10 +158,11 @@ def main() -> int:
     sys.stdout.reconfigure(line_buffering=True)
 
     convites = Convites()
-    if not convites.modo_compartilhado:
-        print("\n  ERRO: nao ha convites cadastrados.")
-        print("  Publicar sem convite deixaria qualquer um usar esta maquina.\n")
-        print('  Crie um assim:  python gerenciar_convites.py criar "Nome da Pessoa"\n')
+    if not (convites.modo_compartilhado or Usuarios().modo_compartilhado):
+        print("\n  ERRO: nao ha convites nem contas cadastradas.")
+        print("  Publicar sem isso deixaria qualquer um usar esta maquina.\n")
+        print('  Crie um assim:  python gerenciar_convites.py criar "Nome da Pessoa"')
+        print('  ou assim:       python gerenciar_usuarios.py criar login "Nome" --admin\n')
         return 1
 
     cloudflared = _achar_cloudflared()

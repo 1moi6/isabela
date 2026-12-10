@@ -86,17 +86,46 @@ Três garantias sustentam esse modo:
 
 - **Bancos isolados.** Cada pessoa só vê, avalia e exporta as próprias questões. O dono é
   derivado do nome, não do código: revogar e reemitir um convite preserva o banco da pessoa.
-- **Chave de API de cada um fica no navegador dela** e viaja em cada requisição; o servidor
-  usa e descarta. Ninguém guarda credencial de terceiro. A chave *passa* pelo servidor para
-  chegar ao provedor — a interface diz isso a quem usa.
+- **Com convite, a chave de API fica no navegador** e viaja em cada requisição; o servidor
+  usa e descarta. Com conta, ela pode ficar guardada no servidor, cifrada (ver abaixo). Nos
+  dois casos a chave *passa* pelo servidor para chegar ao provedor — a interface diz isso a
+  quem usa.
 - **Preferências do servidor** (pasta sincronizada, modelo) só são editáveis na máquina onde
   ele roda; um convidado não redireciona o espelho do dono.
 
-`--rede` é recusado sem convites cadastrados. Para voltar ao modo local, apague `convites.json`
-— revogar todos os convites deixa o arquivo vazio, o que **bloqueia todo mundo** em vez de
-reabrir o acesso.
+`--rede` é recusado sem convites nem contas cadastradas. Para voltar ao modo local, apague
+`convites.json` e `usuarios.db` — revogar todos os convites deixa o arquivo vazio, o que
+**bloqueia todo mundo** em vez de reabrir o acesso.
 
-`convites.json` fica fora do controle de versão: quem tem o código entra como a pessoa.
+`convites.json` e `usuarios.db` ficam fora do controle de versão: quem tem o código entra como a
+pessoa.
+
+### Contas com usuário e senha
+
+Ao lado dos convites, o administrador pode criar contas. Convite continua sendo o jeito rápido
+de dar acesso a um convidado; conta é para quem usa o sistema de forma contínua e quer a chave
+de API guardada no servidor em vez de no navegador.
+
+```bash
+python gerenciar_usuarios.py chave-mestra --gravar-em ~/.config/questoes/ambiente
+python gerenciar_usuarios.py criar moiseis "Nome Completo" --admin --banco moiseis
+python gerenciar_usuarios.py criar maria "Maria Silva"
+python gerenciar_usuarios.py listar
+```
+
+- **Só o administrador cria contas**, pela linha de comando ou pela página de administração
+  (`/gerar_convites/`, que aceita a sessão de uma conta de administração ou a senha avulsa).
+  A conta nasce com senha temporária, mostrada uma vez, e a pessoa troca no primeiro acesso.
+- **Senha e sessão não ficam legíveis no arquivo**: a senha vira hash `scrypt` e a sessão é
+  guardada pelo SHA-256 do token. Cinco tentativas erradas seguidas travam a conta por dez
+  minutos. Trocar ou redefinir a senha encerra todas as sessões abertas.
+- **A chave de API da conta fica no servidor, cifrada** com Fernet. A chave-mestra vive na
+  variável `QUESTOES_CHAVE_CIFRA`, nunca no banco. Sem ela o servidor recusa guardar chaves em
+  vez de gravá-las em claro, e trocá-la só obriga cada pessoa a cadastrar a chave de novo.
+- **`--banco`** aponta a conta para um banco que já existe: é como quem usava convite leva as
+  questões para a conta. Sem ele, o banco é derivado do nome, como nos convites.
+- Tetos de questões e banca do dono valem para contas como para convites
+  (`gerenciar_usuarios.py ajustar LOGIN --limite N --geradas M`, `--banca --cota N`).
 
 ## Ao mudar a interface, troque a versão dos arquivos
 

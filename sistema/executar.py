@@ -5,7 +5,7 @@ programa nela, o aplicativo abre assim mesmo, sem mensagem de erro para
 interpretar.
 
     python executar.py                  uso local, só nesta máquina
-    python executar.py --rede           aceita conexões de fora (exige convites)
+    python executar.py --rede           aceita conexões de fora (exige convite ou conta)
     python executar.py --rede --porta 8000
 
 `--rede` só é aceito com convites cadastrados: escutar na rede sem
@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     from questoes.convites import Convites
+    from questoes.usuarios import Usuarios
 
     na_rede = "--rede" in argv
     if "--porta" in argv:
@@ -56,10 +57,11 @@ def main(argv: list[str] | None = None) -> None:
     else:
         porta = _porta_livre()
 
-    if na_rede and not Convites().modo_compartilhado:
-        print("\n  ERRO: --rede exige pelo menos um convite cadastrado.")
-        print("  Sem convite, qualquer um na rede usaria esta maquina.\n")
-        print('  Crie um assim:  python gerenciar_convites.py criar "Nome da Pessoa"\n')
+    if na_rede and not (Convites().modo_compartilhado or Usuarios().modo_compartilhado):
+        print("\n  ERRO: --rede exige pelo menos um convite ou uma conta cadastrada.")
+        print("  Sem isso, qualquer um na rede usaria esta maquina.\n")
+        print('  Crie um assim:  python gerenciar_convites.py criar "Nome da Pessoa"')
+        print('  ou assim:       python gerenciar_usuarios.py criar login "Nome" --admin\n')
         return
 
     host = "0.0.0.0" if na_rede else "127.0.0.1"

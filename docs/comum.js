@@ -10,6 +10,11 @@
 const API_PADRAO = "";
 
 const guardado = {
+  /* Token da sessão de conta. Fica em localStorage, como o convite: a pessoa
+     não precisa entrar de novo a cada visita. O servidor guarda só o hash, e
+     "Sair" o invalida lá, não apenas aqui. */
+  get sessao() { return localStorage.getItem("questoes.sessao") || ""; },
+  set sessao(v) { v ? localStorage.setItem("questoes.sessao", v) : localStorage.removeItem("questoes.sessao"); },
   get convite() { return localStorage.getItem("questoes.convite") || ""; },
   set convite(v) { localStorage.setItem("questoes.convite", v); },
   get chave() { return localStorage.getItem("questoes.chave") || ""; },
@@ -88,7 +93,11 @@ async function apiResponde(base) {
 /** Chamada à API com as credenciais que este navegador guarda. */
 async function api(caminho, opcoes = {}) {
   const cabecalhos = { "Content-Type": "application/json" };
-  if (guardado.convite) cabecalhos["X-Convite"] = guardado.convite;
+  // Com sessão, o convite antigo que o navegador ainda guarda não vai junto:
+  // o servidor daria precedência à sessão de todo modo, e mandar os dois só
+  // confunde quem lê o tráfego depois.
+  if (guardado.sessao) cabecalhos["X-Sessao"] = guardado.sessao;
+  else if (guardado.convite) cabecalhos["X-Convite"] = guardado.convite;
   if (guardado.chave) cabecalhos["X-Chave-API"] = guardado.chave;
   if (guardado.provedor) cabecalhos["X-Provedor"] = guardado.provedor;
   // O modelo acompanha o provedor: os dois são escolha de quem usa. Sem este

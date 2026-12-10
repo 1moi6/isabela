@@ -20,7 +20,7 @@ Dois artefatos:
 ```
 cd sistema
 pip install -e ".[dev]"     # sympy, pydantic, pytest, fastapi, python-docx + latex2mathml/mathml2omml
-python -m pytest            # 287 testes; NÃO exigem chave de API (usam LLM fake)
+python -m pytest            # 315 testes; NÃO exigem chave de API (usam LLM fake)
 python -m pytest tests/test_orquestrador.py -k descarte   # um teste específico
 python executar.py          # sobe a interface (requer .[app] e um provedor configurado)
 ```
@@ -65,12 +65,33 @@ Pontos estruturais que não são óbvios pelos nomes de arquivo:
   Nada de Node: `instalar.bat` continua sendo só `pip install`. Ao mexer em `docs/app.css` ou
   `docs/app.js`, suba o `?v=` em `docs/index.html` — senão a correção não chega a quem já visitou.
 - **Texto vindo do LLM entra na página por `textContent`, nunca por `innerHTML`** (`docs/app.js`).
-- **Modo local vs. compartilhado** (`convites.py`): sem `convites.json` não há autenticação
-  (uso individual); criar o primeiro convite liga a exigência. O modo depende da **existência**
-  do arquivo, não do conteúdo — senão revogar o último convite reabriria o acesso a todos.
-- **A chave de API viaja por requisição** (cabeçalho `X-Chave-API`, guardada no `localStorage`
-  de quem usa) e nunca é gravada. Não volte a guardá-la em variável de módulo: com duas pessoas,
-  a segunda sobrescrevia a primeira e o uso de uma era cobrado da outra, sem erro visível.
+- **Modo local vs. compartilhado** (`convites.py`, `usuarios.py`): sem `convites.json` **e**
+  sem `usuarios.db` não há autenticação (uso individual); criar o primeiro convite ou a
+  primeira conta liga a exigência. O modo depende da **existência** do arquivo, não do
+  conteúdo — senão revogar o último convite reabriria o acesso a todos. Por isso `Usuarios` só
+  cria o `usuarios.db` ao gravar a primeira conta: criá-lo ao importar tiraria do modo local
+  toda instalação individual. `tests/conftest.py` aponta `_usuarios` para um arquivo
+  temporário em todos os testes — na node9 o arquivo real existe e ligaria o modo compartilhado.
+- **Duas portas de acesso, mesma política** (`identificar` em `api/main.py`): sessão de conta
+  (`X-Sessao`) tem precedência sobre convite (`X-Convite`). As contas expõem a mesma interface
+  de contagem dos convites (`limite`, `restantes`, `cota`, `usos`, `registrar_*`) com o login no
+  lugar do código, e `_registro(quem)` escolhe o registro — teto e banca valem igual para as
+  duas. Só o administrador cria contas (o endereço é público); a senha inicial é temporária e,
+  até ser trocada, a sessão só alcança `/api/conta*` (as demais rotas respondem **428**, que a
+  página trata como "troque a senha", não como bloqueio). Não deixe remover nem rebaixar o
+  último administrador ativo (`_ultimo_admin_sairia`).
+- **Senha e sessão nunca ficam legíveis no `usuarios.db`**: senha em `scrypt` com sal, sessão
+  pelo SHA-256 do token. Login inexistente e senha errada respondem igual (com hash fantasma
+  para igualar o tempo), senão a resposta diria quais logins existem.
+- **A chave de API de convite viaja por requisição** (cabeçalho `X-Chave-API`, guardada no
+  `localStorage` de quem usa) e nunca é gravada. **A de conta pode ficar no servidor**, mas só
+  cifrada (Fernet, chave-mestra em `QUESTOES_CHAVE_CIFRA` no ambiente, nunca no banco); sem a
+  mestra, recusa-se guardar (503) em vez de gravar em claro, e chave que não decifra é tratada
+  como ausente. As respostas trazem só os quatro últimos caracteres. Ordem em
+  `_autorizar_chave`: cabeçalho, chave guardada da conta, banca do dono, recusa — a guardada
+  vem antes da banca para o dono só pagar quando a pessoa não tem chave. Não volte a guardar
+  chave em variável de módulo: com duas pessoas, a segunda sobrescrevia a primeira e o uso de
+  uma era cobrado da outra, sem erro visível.
 - **Em modo compartilhado, requisição sem chave é recusada (402)** — `_autorizar_chave` em
   `api/main.py`. Antes, `criar_provedor(api_key=None)` fazia o SDK cair na variável de ambiente
   e o dono pagava a geração do convidado, em silêncio e sem teto; a interface só avisava, sem

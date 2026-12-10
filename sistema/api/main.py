@@ -43,6 +43,7 @@ from questoes.listas import para_docx, para_latex, para_markdown  # noqa: E402
 from questoes.llm import criar_provedor  # noqa: E402
 from questoes.modelos import AvaliacaoProfessor, ResultadoCiclo  # noqa: E402
 from questoes.sincronizacao import PastaSincronizada  # noqa: E402
+from questoes.usuarios import CifraIndisponivel, ErroDeConta, Usuarios  # noqa: E402
 
 # A interface vive em `docs/` na raiz do repositório, não dentro de `sistema/`:
 # é a pasta que o GitHub Pages publica. Assim existe uma cópia só, servida de
@@ -106,6 +107,7 @@ MODELOS_SUGERIDOS = {
 app = FastAPI(title="Gerador de questões de Matemática", docs_url=None, redoc_url=None)
 _banco = BancoQuestoes(BANCO_PATH)
 _convites = Convites()
+_usuarios = Usuarios()
 
 # Quando a interface é servida pelo GitHub Pages, o navegador trata a API como
 # outra origem e exige CORS. A lista vem da configuração e é vazia por padrão:
@@ -120,7 +122,7 @@ if _origens:
         allow_origins=_origens,
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=[
-            "Content-Type", "X-Convite", "X-Chave-API", "X-Provedor", "X-Modelo",
+            "Content-Type", "X-Convite", "X-Sessao", "X-Chave-API", "X-Provedor", "X-Modelo",
             "X-Chave-Admin",
         ],
         expose_headers=["Content-Disposition"],  # a interface lê o nome do arquivo da lista
@@ -128,36 +130,66 @@ if _origens:
 
 
 # ------------------------------------------------------- quem está chamando
-def identificar(
-    x_convite: str | None = Header(default=None),
-    x_chave_api: str | None = Header(default=None),
-    x_provedor: str | None = Header(default=None),
-    x_modelo: str | None = Header(default=None),
-) -> dict:
+def _modo_compartilhado() -> bool:
+    """Compartilhado assim que existir convite **ou** conta cadastrada."""
+    return _convites.modo_compartilhado or _usuarios.modo_compartilhado
+
+
+def _quem_da_conta(conta: dict) -> dict:
+    return {
+        "dono": conta["identificador"],
+        "nome": conta["nome"],
+        # `codigo` é a chave dos contadores (teto e cota). Na conta, é o login;
+        # `origem` diz em qual dos dois registros procurar.
+        "codigo": conta["login"],
+        "origem": "usuario",
+        "login": conta["login"],
+        "admin": conta["admin"],
+        "usa_chave_do_servidor": conta["usa_chave_do_servidor"],
+        "compartilhado": True,
+    }
+
+
+def _identificar(x_convite, x_sessao, x_chave_api, x_provedor, x_modelo,
+                 permitir_senha_temporaria: bool) -> dict:
     """Identifica o chamador e recolhe as credenciais que vieram com a requisição.
 
-    A chave de API **viaja em cada requisição** e é usada e descartada: o servidor
-    não guarda credencial de ninguém. Antes isto era uma variável global do
-    processo, o que, com duas pessoas usando ao mesmo tempo, fazia a segunda
-    chave sobrescrever a primeira --- e as requisições de uma serem cobradas da
-    outra, sem erro visível.
+    Três portas, nesta ordem: sessão de conta (cabeçalho `X-Sessao`), convite
+    (`X-Convite`) e, sem nenhum dos dois cadastrados, o modo local sem
+    autenticação. A sessão vem primeiro porque quem tem conta e ainda guarda um
+    convite antigo no navegador deve ser tratado pela conta.
 
-    Sem convites cadastrados o sistema roda em modo local, sem autenticação.
+    Para convites, a chave de API **viaja em cada requisição** e é usada e
+    descartada. Para contas ela pode também estar guardada no servidor, cifrada
+    (`usuarios.py`); o cabeçalho, quando vem, tem precedência.
     """
-    if not _convites.modo_compartilhado:
-        quem = {"dono": DONO_LOCAL, "nome": "", "codigo": None,
+    if x_sessao:
+        conta = _usuarios.identificar(x_sessao)
+        if conta is None:
+            raise HTTPException(status_code=401, detail="Sessão expirada. Entre de novo.")
+        # Senha temporária passou pela mão de quem administra: até ser trocada,
+        # a conta só alcança as rotas da própria conta. 428 e não 403 para a
+        # página saber que a saída é o formulário de troca, não o bloqueio.
+        if conta["trocar_senha"] and not permitir_senha_temporaria:
+            raise HTTPException(
+                status_code=428, detail="Troque a senha temporária antes de continuar."
+            )
+        quem = _quem_da_conta(conta)
+    elif not _modo_compartilhado():
+        quem = {"dono": DONO_LOCAL, "nome": "", "codigo": None, "origem": None,
                 "usa_chave_do_servidor": False, "compartilhado": False}
     else:
         convite = _convites.identificar(x_convite)
         if convite is None:
             raise HTTPException(
                 status_code=401,
-                detail="Convite inválido ou ausente. Peça um link de acesso a quem administra.",
+                detail="Entre com o seu usuário e senha, ou abra o link de convite que recebeu.",
             )
         quem = {
             "dono": convite["identificador"],
             "nome": convite["nome"],
             "codigo": convite["codigo"],
+            "origem": "convite",
             "usa_chave_do_servidor": bool(convite.get("usa_chave_do_servidor")),
             "compartilhado": True,
         }
@@ -167,6 +199,30 @@ def identificar(
         "provedor": x_provedor or None,
         "modelo": x_modelo or None,
     }
+
+
+def identificar(
+    x_convite: str | None = Header(default=None),
+    x_sessao: str | None = Header(default=None),
+    x_chave_api: str | None = Header(default=None),
+    x_provedor: str | None = Header(default=None),
+    x_modelo: str | None = Header(default=None),
+) -> dict:
+    return _identificar(x_convite, x_sessao, x_chave_api, x_provedor, x_modelo, False)
+
+
+def identificar_conta(
+    x_sessao: str | None = Header(default=None),
+) -> dict:
+    """Só sessão de conta, e aceita senha temporária: é a porta para trocá-la."""
+    if not x_sessao:
+        raise HTTPException(status_code=401, detail="Entre com o seu usuário e senha.")
+    return _identificar(None, x_sessao, None, None, None, True)
+
+
+def _registro(quem: dict):
+    """Onde ficam os contadores de quem chamou: na conta ou no convite."""
+    return _usuarios if quem.get("origem") == "usuario" else _convites
 
 
 def _provedor_e_modelo(quem: dict, cfg: dict) -> tuple[str, str | None]:
@@ -191,20 +247,35 @@ def _provedor_e_modelo(quem: dict, cfg: dict) -> tuple[str, str | None]:
     return nome, None
 
 
-def exigir_admin(x_chave_admin: str | None = Header(default=None)) -> None:
-    """Portaria da página de convites.
+def exigir_admin(
+    x_chave_admin: str | None = Header(default=None),
+    x_sessao: str | None = Header(default=None),
+) -> None:
+    """Portaria da administração (convites e contas).
 
-    A senha é sempre exigida, inclusive em modo local: quem administra convites
-    pode criar acesso ao sistema, e isso não deve depender de o servidor estar
-    ou não compartilhado no momento. Sem senha configurada, os endpoints ficam
-    fechados --- é mais seguro impedir do que abrir por omissão.
+    Duas chaves abrem: a sessão de uma conta de administração, ou a senha de
+    administração do `config_local.json`, que continua valendo para quem
+    administrava só convites. Exigida inclusive em modo local: quem administra
+    pode criar acesso ao sistema. Sem nenhuma das duas configuradas, as rotas
+    ficam fechadas --- é mais seguro impedir do que abrir por omissão.
     """
+    if x_sessao:
+        conta = _usuarios.identificar(x_sessao)
+        if conta and conta["admin"] and not conta["trocar_senha"]:
+            return
+        if conta is None:
+            raise HTTPException(status_code=401, detail="Sessão expirada. Entre de novo.")
+        if conta["trocar_senha"]:
+            raise HTTPException(
+                status_code=428, detail="Troque a senha temporária antes de continuar."
+            )
+        raise HTTPException(status_code=403, detail="Esta conta não administra o sistema.")
     esperada = config_app.carregar()["chave_admin"]
     if not esperada:
         raise HTTPException(
             status_code=403,
-            detail="Nenhuma senha de administração configurada. "
-                   "Defina-a com: python gerenciar_convites.py senha",
+            detail="Entre com uma conta de administração. A senha avulsa não está "
+                   "configurada (python gerenciar_convites.py senha).",
         )
     # compare_digest: a comparação comum vaza o tamanho do prefixo correto pelo
     # tempo de resposta, o que permite descobrir a senha caractere a caractere.
@@ -258,12 +329,12 @@ def _verificar_limite_de_geracoes(quem: dict) -> None:
     codigo = quem.get("codigo")
     if not codigo:
         return
-    restantes = _convites.restantes(codigo)
-    if restantes == 0:
-        limite = _convites.limite(codigo)
+    registro = _registro(quem)
+    if registro.restantes(codigo) == 0:
+        quem_e = "Esta conta" if quem.get("origem") == "usuario" else "Este convite"
         raise HTTPException(
             status_code=429,
-            detail=f"Este convite já gerou as {limite} questões combinadas. "
+            detail=f"{quem_e} já gerou as {registro.limite(codigo)} questões combinadas. "
                    "Peça mais a quem administra o sistema.",
         )
 
@@ -271,8 +342,8 @@ def _verificar_limite_de_geracoes(quem: dict) -> None:
 def _registrar_geracao(quem: dict) -> None:
     """Conta a questão no convite, depois de a geração estar autorizada."""
     codigo = quem.get("codigo")
-    if codigo and _convites.limite(codigo):
-        _convites.registrar_geracao(codigo)
+    if codigo and _registro(quem).limite(codigo):
+        _registro(quem).registrar_geracao(codigo)
 
 
 def _autorizar_chave(quem: dict, provedor: str) -> str | None:
@@ -284,9 +355,11 @@ def _autorizar_chave(quem: dict, provedor: str) -> str | None:
     convidado, sem aviso, sem registro e sem teto. A interface avisava que
     faltava chave, mas o aviso era texto: o botão continuava funcionando.
 
-    Agora só há três saídas: a pessoa traz a própria chave; o convite foi marcado
-    com `usa_chave_do_servidor` e a geração é bancada dentro de uma cota; ou a
-    geração é recusada com a razão dita.
+    Agora só há quatro saídas, nesta ordem: a pessoa traz a chave no cabeçalho;
+    a conta dela tem chave guardada para este provedor; o convite ou a conta foi
+    marcado com `usa_chave_do_servidor` e a geração é bancada dentro de uma
+    cota; ou a geração é recusada com a razão dita. A chave guardada vem antes
+    da banca para que o dono só pague quando a pessoa de fato não tem chave.
     """
     if provedor == "ollama":  # roda local, não tem chave nem custo
         return quem["chave"]
@@ -294,11 +367,15 @@ def _autorizar_chave(quem: dict, provedor: str) -> str | None:
         return quem["chave"]
     if not quem["compartilhado"]:
         return None  # uso individual: o SDK lê a variável de ambiente da máquina
+    if quem.get("origem") == "usuario":
+        guardada = _usuarios.chave(quem["login"], provedor)
+        if guardada:
+            return guardada
 
     if not quem["usa_chave_do_servidor"]:
         raise HTTPException(
             status_code=402,
-            detail="Informe a sua chave de API em Configurações. Este convite não "
+            detail="Cadastre a sua chave de API em Configurações. Este acesso não "
                    "inclui gerações pagas por quem mantém o servidor.",
         )
     cfg = config_app.carregar()
@@ -313,15 +390,17 @@ def _autorizar_chave(quem: dict, provedor: str) -> str | None:
         )
 
     codigo = quem.get("codigo")
-    cota = _convites.cota(codigo, int(cfg["cota_por_convite"] or 0))
-    if cota and codigo and _convites.usos(codigo) >= cota:
+    registro = _registro(quem)
+    cota = registro.cota(codigo, int(cfg["cota_por_convite"] or 0))
+    if cota and codigo and registro.usos(codigo) >= cota:
+        quem_e = "Esta conta" if quem.get("origem") == "usuario" else "Este convite"
         raise HTTPException(
             status_code=429,
-            detail=f"Este convite já usou as {cota} gerações incluídas. "
+            detail=f"{quem_e} já usou as {cota} gerações incluídas. "
                    "Informe a sua própria chave de API em Configurações para continuar.",
         )
     if codigo:  # conta mesmo sem teto: é o registro do gasto do dono
-        _convites.registrar_uso(codigo)
+        registro.registrar_uso(codigo)
     return chave_do_dono
 
 
@@ -423,25 +502,34 @@ def estado(quem: dict = Depends(identificar)) -> dict:
     servidor_banca = (
         quem["usa_chave_do_servidor"] and chave_do_ambiente and quem["compartilhado"]
     )
-    cota = _convites.cota(quem.get("codigo"), int(cfg["cota_por_convite"] or 0))
+    registro = _registro(quem)
+    cota = registro.cota(quem.get("codigo"), int(cfg["cota_por_convite"] or 0))
     restantes = None
     if servidor_banca and cota and quem.get("codigo"):
-        restantes = max(0, cota - _convites.usos(quem["codigo"]))
+        restantes = max(0, cota - registro.usos(quem["codigo"]))
     codigo = quem.get("codigo")
-    questoes_restantes = _convites.restantes(codigo) if codigo else None
+    questoes_restantes = registro.restantes(codigo) if codigo else None
+    conta = None
+    chave_guardada = False
+    if quem.get("origem") == "usuario":
+        chaves = _usuarios.chaves_guardadas(quem["login"])
+        chave_guardada = any(c["provedor"] == provedor for c in chaves)
+        conta = {"login": quem["login"], "admin": quem["admin"], "chaves": chaves}
     return {
         "total_no_banco": _banco.total(dono=quem["dono"]),
         # Teto de questões deste convite (com qualquer chave). `None` = sem teto.
         "questoes_restantes": questoes_restantes,
-        "limite_de_geracoes": _convites.limite(codigo) if codigo else 0,
+        "limite_de_geracoes": registro.limite(codigo) if codigo else 0,
         "provedor": provedor,
         # O modelo que esta requisição vai usar de fato, não o do servidor: em
         # modo compartilhado são coisas diferentes. Vazio = padrão do provedor.
         "modelo": modelo or "",
         "modelo_do_servidor": cfg["modelo"],
         "chave_presente": bool(quem["chave"])
+        or chave_guardada
         or (not quem["compartilhado"] and chave_do_ambiente)
         or (servidor_banca and restantes != 0),
+        "chave_guardada": chave_guardada,
         "servidor_banca": servidor_banca,
         "geracoes_restantes": restantes,
         "variavel_chave": variavel,
@@ -449,6 +537,10 @@ def estado(quem: dict = Depends(identificar)) -> dict:
         "pasta_acessivel": pasta.configurada and pasta.pasta.is_dir(),
         "compartilhado": quem["compartilhado"],
         "nome": quem["nome"],
+        # `usuario`, `convite` ou None (modo local). A página decide por aqui se
+        # a chave vai para o servidor ou fica no navegador.
+        "origem": quem.get("origem"),
+        "conta": conta,
     }
 
 
@@ -695,6 +787,187 @@ def remover_convite(codigo: str) -> dict:
     if not _convites.remover(codigo):
         raise HTTPException(status_code=404, detail="Convite não encontrado.")
     return {"removido": codigo}
+
+
+# ------------------------------------------------------------------ sessões
+class PedidoEntrada(BaseModel):
+    login: str
+    senha: str
+
+
+def _resposta_da_conta(conta: dict) -> dict:
+    return {
+        "login": conta["login"],
+        "nome": conta["nome"],
+        "admin": conta["admin"],
+        "trocar_senha": conta["trocar_senha"],
+        "chaves": _usuarios.chaves_guardadas(conta["login"]),
+    }
+
+
+@app.post("/api/sessao")
+def entrar(pedido: PedidoEntrada) -> dict:
+    """Confere usuário e senha e devolve o token da sessão.
+
+    O token só aparece aqui, uma vez: o servidor guarda o hash dele.
+    """
+    try:
+        token, conta = _usuarios.entrar(pedido.login, pedido.senha)
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return {"sessao": token, "conta": _resposta_da_conta(conta)}
+
+
+@app.delete("/api/sessao")
+def sair(x_sessao: str | None = Header(default=None)) -> dict:
+    if x_sessao:
+        _usuarios.sair(x_sessao)
+    return {"saiu": True}
+
+
+# -------------------------------------------------------------- a própria conta
+@app.get("/api/conta")
+def minha_conta(quem: dict = Depends(identificar_conta)) -> dict:
+    return _resposta_da_conta(_usuarios.obter(quem["login"]))
+
+
+class PedidoTrocaSenha(BaseModel):
+    atual: str
+    nova: str
+
+
+@app.post("/api/conta/senha")
+def trocar_minha_senha(pedido: PedidoTrocaSenha, quem: dict = Depends(identificar_conta)) -> dict:
+    """Troca a senha e devolve uma sessão nova: as outras caem todas."""
+    try:
+        token = _usuarios.trocar_senha(quem["login"], pedido.atual, pedido.nova)
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"sessao": token, "conta": _resposta_da_conta(_usuarios.obter(quem["login"]))}
+
+
+class PedidoChave(BaseModel):
+    provedor: str
+    chave: str
+
+
+@app.post("/api/conta/chaves")
+def guardar_minha_chave(pedido: PedidoChave, quem: dict = Depends(identificar)) -> dict:
+    """Guarda, cifrada, a chave de API da conta para um provedor.
+
+    A chave entra e não volta: as respostas trazem só os quatro últimos
+    caracteres, o bastante para a pessoa reconhecer qual chave está lá.
+    """
+    if quem.get("origem") != "usuario":
+        raise HTTPException(
+            status_code=403,
+            detail="Só contas guardam chave no servidor. Com convite, a chave fica no navegador.",
+        )
+    if pedido.provedor not in VARIAVEL_CHAVE:
+        raise HTTPException(status_code=422, detail=f"Provedor sem chave: {pedido.provedor}")
+    try:
+        _usuarios.guardar_chave(quem["login"], pedido.provedor, pedido.chave)
+    except CifraIndisponivel as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"chaves": _usuarios.chaves_guardadas(quem["login"])}
+
+
+@app.delete("/api/conta/chaves/{provedor}")
+def apagar_minha_chave(provedor: str, quem: dict = Depends(identificar)) -> dict:
+    if quem.get("origem") != "usuario":
+        raise HTTPException(status_code=403, detail="Só contas guardam chave no servidor.")
+    _usuarios.apagar_chave(quem["login"], provedor)
+    return {"chaves": _usuarios.chaves_guardadas(quem["login"])}
+
+
+# ------------------------------------------------------- contas (administração)
+class PedidoConta(BaseModel):
+    login: str
+    nome: str
+    admin: bool = False
+    # Banco de questões. Vazio = derivado do nome, como nos convites; preencher
+    # com o identificador de um convite faz a conta herdar aquele banco.
+    banco: str | None = None
+    usa_chave_do_servidor: bool = False
+    cota_da_chave_do_servidor: int | None = None
+
+
+class AjusteConta(BaseModel):
+    nome: str | None = None
+    admin: bool | None = None
+    ativo: bool | None = None
+    usa_chave_do_servidor: bool | None = None
+    limite_de_geracoes: int | None = None
+    # A cota distingue "não mexer" de "voltar à global" (None explícito).
+    cota_da_chave_do_servidor: int | None = None
+    mudar_cota: bool = False
+
+
+@app.get("/api/usuarios", dependencies=[Depends(exigir_admin)])
+def listar_contas() -> dict:
+    cfg = config_app.carregar()
+    padrao = int(cfg["cota_por_convite"] or 0)
+    return {
+        "usuarios": [
+            {**u, "cota": _usuarios.cota(u["login"], padrao)} for u in _usuarios.listar()
+        ],
+        "guarda_chaves": bool(os.environ.get("QUESTOES_CHAVE_CIFRA")),
+    }
+
+
+@app.post("/api/usuarios", dependencies=[Depends(exigir_admin)])
+def criar_conta(pedido: PedidoConta) -> dict:
+    """Cria a conta com senha temporária, devolvida uma única vez."""
+    try:
+        conta, senha = _usuarios.criar(
+            pedido.login, pedido.nome, admin=pedido.admin,
+            identificador=(pedido.banco or "").strip() or None,
+            usa_chave_do_servidor=pedido.usa_chave_do_servidor,
+            cota=pedido.cota_da_chave_do_servidor,
+        )
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**conta, "senha_temporaria": senha}
+
+
+@app.post("/api/usuarios/{login}", dependencies=[Depends(exigir_admin)])
+def ajustar_conta(login: str, ajuste: AjusteConta) -> dict:
+    campos = ajuste.model_dump(exclude={"mudar_cota", "cota_da_chave_do_servidor"})
+    if ajuste.mudar_cota:
+        campos["cota_da_chave_do_servidor"] = ajuste.cota_da_chave_do_servidor
+    try:
+        conta = _usuarios.atualizar(login, **campos)
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if conta is None:
+        raise HTTPException(status_code=404, detail="Conta não encontrada.")
+    return conta
+
+
+@app.post("/api/usuarios/{login}/senha", dependencies=[Depends(exigir_admin)])
+def redefinir_senha(login: str) -> dict:
+    """Sorteia senha temporária nova. Derruba as sessões abertas da conta."""
+    from questoes.usuarios import senha_temporaria
+    senha = senha_temporaria()
+    try:
+        _usuarios.definir_senha(login, senha, temporaria=True)
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"login": login, "senha_temporaria": senha}
+
+
+@app.delete("/api/usuarios/{login}", dependencies=[Depends(exigir_admin)])
+def remover_conta(login: str) -> dict:
+    """Apaga a conta, as sessões e as chaves guardadas. O banco continua."""
+    try:
+        removida = _usuarios.remover(login)
+    except ErroDeConta as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not removida:
+        raise HTTPException(status_code=404, detail="Conta não encontrada.")
+    return {"removido": login}
 
 
 # -------------------------------------------------------------------- lista

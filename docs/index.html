@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gerador de questões · Matemática do Ensino Médio</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%2317337a'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' fill='white' text-anchor='middle'>ƒ</text></svg>">
-  <link rel="stylesheet" href="app.css?v=20261013a">
+  <link rel="stylesheet" href="app.css?v=20261210a">
 </head>
 <body>
 
@@ -26,6 +26,8 @@
     <span class="estado__separador" aria-hidden="true"></span>
     <span class="estado__item" id="estado-provedor">—</span>
     <button class="botao botao--discreto" id="abrir-config">Configurações</button>
+    <a class="botao botao--discreto" id="link-admin" href="gerar_convites/" hidden>Administração</a>
+    <button class="botao botao--discreto" id="sair" hidden>Sair</button>
   </div>
 </header>
 
@@ -181,17 +183,37 @@
     <label class="campo">
       <span class="campo__rotulo">Sua chave de API</span>
       <input class="campo__controle" id="config-chave" type="password"
-             placeholder="cole aqui a sua chave">
-      <span class="campo__ajuda">
+             placeholder="cole aqui a sua chave" autocomplete="off">
+      <!-- Convite e uso local: a chave fica no navegador. -->
+      <span class="campo__ajuda" id="ajuda-chave-navegador">
         A chave fica guardada <strong>neste navegador</strong> e acompanha cada pedido de
         geração. O servidor usa e descarta — não guarda a chave de ninguém. Ela passa pelo
         servidor para chegar ao provedor, então use este sistema apenas se confia em quem
         o administra.
       </span>
+      <!-- Conta: a chave fica no servidor, cifrada, e vale em qualquer navegador. -->
+      <span class="campo__ajuda" id="ajuda-chave-conta" hidden>
+        A chave fica guardada <strong>no servidor, cifrada</strong>, ligada à sua conta e ao
+        provedor escolhido acima. Vale em qualquer navegador em que você entrar. Nem você
+        nem quem administra consegue lê-la de volta pela página: aparecem só os quatro
+        últimos caracteres. Use este sistema apenas se confia em quem o administra.
+      </span>
+      <ul class="chaves-guardadas" id="chaves-guardadas" hidden></ul>
       <button class="botao botao--discreto" type="button" id="esquecer-chave"
               style="align-self: flex-start">Esquecer a chave deste navegador</button>
       <div id="chave-responsavel"></div>
     </label>
+
+    <div class="campo" id="config-conta" hidden>
+      <span class="campo__rotulo">Trocar a senha</span>
+      <input class="campo__controle" id="conta-senha-atual" type="password"
+             placeholder="senha atual" autocomplete="current-password">
+      <input class="campo__controle" id="conta-senha-nova" type="password"
+             placeholder="senha nova (8 caracteres ou mais)" autocomplete="new-password">
+      <span class="campo__ajuda">
+        Trocar a senha encerra a sessão nos outros navegadores em que você entrou.
+      </span>
+    </div>
 
     <div class="campo" id="config-servidor">
       <span class="campo__rotulo">Preferências desta máquina</span>
@@ -259,8 +281,8 @@
   };
 </script>
 <script src="vendor/mathjax/tex-svg.js?v=3.2.2" id="MathJax-script" async></script>
-<script src="comum.js?v=20260902b"></script>
+<script src="comum.js?v=20261210a"></script>
 <script src="marcacao.js?v=20260902b"></script>
-<script src="app.js?v=20261013a"></script>
+<script src="app.js?v=20261210a"></script>
 </body>
 </html>
